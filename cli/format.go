@@ -9,6 +9,9 @@ import (
 )
 
 // ValidateFormat validates the given format against a list of supported formats and returns the format and file path.
+//
+// Deprecated: -o no longer takes a format name; use [github.com/hhruszka/toolkit/cli/output] (-f for the format,
+// -o for the file path). Kept for tools that have not moved yet.
 func ValidateFormat(format string, supportedFormats []string) (string, string, error) {
 	return validateFormat(format, supportedFormats)
 }

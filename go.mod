@@ -4,6 +4,7 @@ go 1.26.0
 
 require (
 	github.com/shirou/gopsutil/v3 v3.24.5
+	github.com/spf13/pflag v1.0.10
 	github.com/xuri/excelize/v2 v2.11.0
 	golang.org/x/sync v0.22.0
 )

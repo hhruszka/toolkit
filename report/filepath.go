@@ -6,6 +6,9 @@ import (
 )
 
 // SanitizeFilePath ensures a file path has a specified default extension and returns a sanitized version of the path.
+//
+// Deprecated: use [github.com/hhruszka/toolkit/cli/output.Resolve], which also keeps accepted alias extensions and
+// runs the preflight checks. Kept for tools that have not moved yet.
 func SanitizeFilePath(filePath, defaultFilePath, defaultExtension string) string {
 	return sanitizeFilePath(filePath, defaultFilePath, defaultExtension)
 }
