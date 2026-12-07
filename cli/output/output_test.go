@@ -656,7 +656,8 @@ func TestAddFlags(t *testing.T) {
 	}
 
 	f := fs.Lookup("format")
-	if f == nil || f.Shorthand != "f" || f.DefValue != "xlsx" {
+	// No pflag default, so cobra does not repeat it after the help text; Resolve reads "" as xlsx.
+	if f == nil || f.Shorthand != "f" || f.DefValue != "" {
 		t.Fatalf("format flag %+v", f)
 	}
 	if want := "report format: xlsx, text, csv, json or md (markdown); default xlsx"; f.Usage != want {
@@ -681,6 +682,11 @@ func TestAddFlags(t *testing.T) {
 	}
 	if got := OutputHelp("r", ""); !strings.HasSuffix(got, " r-YYYY-MM-DD_HH-MM-SS_UTC.<ext>.") {
 		t.Errorf("OutputHelp without scope: %s", got)
+	}
+	dirFS := pflag.NewFlagSet("dir", pflag.ContinueOnError)
+	AddFlags(dirFS, &Options{Name: "r", MarkdownDir: true}, supported)
+	if got := dirFS.Lookup("output").Usage; !strings.HasSuffix(got, " With -f md, the path names a directory for the report files; an .md extension is dropped.") {
+		t.Errorf("output usage with MarkdownDir: %s", got)
 	}
 	if got := FormatHelp([]string{"xlsx"}); got != "report format: xlsx; default xlsx" {
 		t.Errorf("FormatHelp single: %s", got)

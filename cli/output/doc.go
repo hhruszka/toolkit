@@ -25,6 +25,12 @@
 //     file (or any part file) already exists.
 //   - The report file is created exclusively at the end of the run. If it appeared during the run, the report is
 //     saved to a temporary file next to it (or in [os.TempDir]) and the caller exits with [ExitRedirected].
+//   - A markdown report can instead be a directory of files ([Options.MarkdownDir], design §4.4), for reports whose
+//     files are only known after the run (one per pod, say). -o or the default name, without extension, names the
+//     directory, which must not exist at preflight; [Target.WriteDir] creates it exclusively, with the same
+//     temporary-directory fallback, and with -o - writes the files to stdout in order.
+//   - [Options.FileMode] sets the mode of every report file (0600 for reports that can contain secrets, workspace
+//     decision-3); zero keeps 0644 less the umask.
 //   - Report dates are UTC: [DisplayTime] for text, md and xlsx, [MachineTime] for json, csv and llm.
 //   - Markdown table cells are escaped with [EscapeMarkdownCell].
 //

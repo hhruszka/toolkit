@@ -21,13 +21,16 @@ func (t Target) Write(render func(w io.Writer) error) (saved string, redirected 
 	if t.MultiPart() {
 		return "", false, errors.New("output: Write called for a multi-part report; use WriteParts")
 	}
+	if t.DirReport() {
+		return "", false, errors.New("output: Write called for a directory report; use WriteDir")
+	}
 	if t.Stdout {
 		return "-", false, render(t.stdout)
 	}
 	if t.Path == "" {
 		return "", false, errors.New("output: Write called on a Target that Resolve did not return")
 	}
-	saved, redirected, err = writeFile(t.Path, render)
+	saved, redirected, err = writeFile(t.Path, t.fileMode, render)
 	if err != nil {
 		return "", false, err
 	}
@@ -42,6 +45,9 @@ func (t Target) Write(render func(w io.Writer) error) (saved string, redirected 
 // removed. With -o - all parts are written to stdout in order, as one document, and saved is ["-"]. A single-file
 // target is written as one part.
 func (t Target) WriteParts(render func(part int, w io.Writer) error) (saved []string, redirected bool, err error) {
+	if t.DirReport() {
+		return nil, false, errors.New("output: WriteParts called for a directory report; use WriteDir")
+	}
 	if t.Stdout {
 		n := max(t.partCount, 1)
 		for i := range n {
@@ -65,7 +71,7 @@ func (t Target) WriteParts(render func(part int, w io.Writer) error) (saved []st
 	}
 	results := make([]result, 0, len(t.Parts))
 	for i, p := range t.Parts {
-		s, red, err := writeFile(p, func(w io.Writer) error { return render(i, w) })
+		s, red, err := writeFile(p, t.fileMode, func(w io.Writer) error { return render(i, w) })
 		if err != nil {
 			for _, r := range results {
 				_ = os.Remove(r.saved)
@@ -92,9 +98,18 @@ func (t Target) report(target, saved string, redirected bool) {
 }
 
 // writeFile creates path exclusively and renders into it; if path exists, it falls back to a temporary file.
-func writeFile(path string, render func(io.Writer) error) (saved string, redirected bool, err error) {
-	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+// mode is Options.FileMode: zero creates the file with 0644 less the umask; any other value is set exactly,
+// whatever the umask.
+func writeFile(path string, mode os.FileMode, render func(io.Writer) error) (saved string, redirected bool, err error) {
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, fileModeOrDefault(mode))
 	if err == nil {
+		if mode != 0 {
+			if err := f.Chmod(mode); err != nil {
+				_ = f.Close()
+				_ = os.Remove(path)
+				return "", false, fmt.Errorf("cannot set the mode of report file %s: %w", path, err)
+			}
+		}
 		return path, false, renderInto(f, render)
 	}
 	if !errors.Is(err, fs.ErrExist) {
@@ -114,7 +129,7 @@ func writeFile(path string, render func(io.Writer) error) (saved string, redirec
 				path, filepath.Join(os.TempDir(), pattern), err)
 		}
 	}
-	_ = f.Chmod(0o644)
+	_ = f.Chmod(fileModeOrDefault(mode))
 	if err := renderInto(f, render); err != nil {
 		return "", false, err
 	}
@@ -131,4 +146,18 @@ func renderInto(f *os.File, render func(io.Writer) error) error {
 		_ = os.Remove(f.Name())
 	}
 	return err
+}
+
+func fileModeOrDefault(mode os.FileMode) os.FileMode {
+	if mode == 0 {
+		return 0o644
+	}
+	return mode
+}
+
+// dirMode is the permission of a directory that holds report files of the given mode: the file mode plus search
+// (x) wherever read is granted, so 0600 gives 0700 and 0644 gives 0755.
+func dirMode(mode os.FileMode) os.FileMode {
+	mode = fileModeOrDefault(mode)
+	return mode | (mode&0o444)>>2
 }

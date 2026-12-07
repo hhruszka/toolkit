@@ -2,6 +2,7 @@ package output
 
 import (
 	"io"
+	"os"
 	"strings"
 
 	"github.com/spf13/pflag"
@@ -23,6 +24,15 @@ type Options struct {
 	ScopeLabel string
 	// MarkdownParts, when set, splits the md report into one file per slug: <stem>_N-of-M-<slug>.md (§4.3).
 	MarkdownParts []string
+	// MarkdownDir, when true, writes the md report as a directory of files (§4.4): -o (without an .md or
+	// .markdown extension) or the default name without extension names the directory, which must not exist yet.
+	// Use it when the files are only known after the run; write the report with [Target.WriteDir]. It cannot be
+	// combined with MarkdownParts.
+	MarkdownDir bool
+	// FileMode is the permission of every report file written; zero means 0644. Tools whose reports can contain
+	// secrets use 0600 (workspace decision-3). Directories created for a [Options.MarkdownDir] report get the
+	// same permission plus search (x) wherever read is granted, so 0600 gives 0700.
+	FileMode os.FileMode
 
 	// Stdout receives the report with -o -; nil means os.Stdout.
 	Stdout io.Writer
@@ -33,10 +43,18 @@ type Options struct {
 // AddFlags registers -f/--format (default xlsx) and -o/--output with the standard help texts on fs, typically
 // cmd.Flags() or cmd.PersistentFlags() of a cobra command, and records supported in o.Supported. Set o.Name and
 // o.ScopeLabel before calling it, since the -o help text names the default file.
+//
+// -f is registered without a default value, so the help shows the default once, in the standard help text;
+// [Resolve] treats an empty -f as xlsx. With [Options.MarkdownDir] set, the -o help adds that the md report is a
+// directory.
 func AddFlags(fs *pflag.FlagSet, o *Options, supported []string) {
 	o.Supported = supported
-	fs.StringVarP(&o.Format, "format", "f", FormatXLSX, FormatHelp(supported))
-	fs.StringVarP(&o.Output, "output", "o", "", OutputHelp(o.Name, o.ScopeLabel))
+	fs.StringVarP(&o.Format, "format", "f", "", FormatHelp(supported))
+	help := OutputHelp(o.Name, o.ScopeLabel)
+	if o.MarkdownDir {
+		help += ` With -f md, the path names a directory for the report files; an .md extension is dropped.`
+	}
+	fs.StringVarP(&o.Output, "output", "o", "", help)
 }
 
 // FormatHelp returns the -f help text, such as "report format: xlsx, text, csv, json or md (markdown); default xlsx".

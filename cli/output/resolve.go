@@ -21,8 +21,13 @@ type Target struct {
 	Path string
 	// Parts are the part files of a multi-part markdown report, in order; empty otherwise.
 	Parts []string
+	// Dir is the report directory of a markdown directory report ([Options.MarkdownDir]); empty for stdout and
+	// for the other layouts.
+	Dir string
 
 	partCount int
+	dirReport bool
+	fileMode  os.FileMode
 	stdout    io.Writer
 	stderr    io.Writer
 }
@@ -30,6 +35,10 @@ type Target struct {
 // MultiPart reports whether the report is a multi-part markdown report. With -o - it is still written in parts,
 // all to stdout.
 func (t Target) MultiPart() bool { return t.partCount > 0 }
+
+// DirReport reports whether the report is a markdown directory report ([Options.MarkdownDir]). With -o - it is
+// still written file by file, all to stdout.
+func (t Target) DirReport() bool { return t.dirReport }
 
 // Resolve runs the preflight (design §3.5 steps 1–4): it validates -f, resolves -o (stdout, extension fix or the
 // default name for scope at now) and checks that the report directory is usable and that no report file exists
@@ -54,7 +63,11 @@ func Resolve(o Options, scope string, now time.Time) (Target, error) {
 			strings.TrimSpace(value), strings.Join(names(supported), ", "))
 	}
 
-	t := Target{Format: format, stdout: o.Stdout, stderr: o.Stderr}
+	if o.MarkdownDir && len(o.MarkdownParts) > 0 {
+		return Target{}, errors.New("output: Options.MarkdownDir and Options.MarkdownParts are mutually exclusive")
+	}
+
+	t := Target{Format: format, stdout: o.Stdout, stderr: o.Stderr, fileMode: o.FileMode}
 	if t.stdout == nil {
 		t.stdout = os.Stdout
 	}
@@ -65,6 +78,7 @@ func Resolve(o Options, scope string, now time.Time) (Target, error) {
 	if multi {
 		t.partCount = len(o.MarkdownParts)
 	}
+	t.dirReport = format.Name == FormatMarkdown && o.MarkdownDir
 
 	// Step 2: the path.
 	if o.Output == "-" {
@@ -79,6 +93,30 @@ func Resolve(o Options, scope string, now time.Time) (Target, error) {
 				format.Name, strings.Join(text, "|"))
 		}
 		t.Stdout = true
+		return t, nil
+	}
+
+	if t.dirReport {
+		dir := defaultStem(o.Name, scope, now)
+		if o.Output != "" {
+			stem, ext, err := splitPath(o.Output)
+			if err != nil {
+				return Target{}, err
+			}
+			if !format.accepts(ext) {
+				stem += ext
+			}
+			dir = filepath.Clean(stem)
+		}
+		if err := checkDir(filepath.Dir(dir)); err != nil {
+			return Target{}, err
+		}
+		if _, err := os.Lstat(dir); err == nil {
+			return Target{}, fmt.Errorf("report directory %s already exists; remove it or choose another path with -o", dir)
+		} else if !errors.Is(err, fs.ErrNotExist) {
+			return Target{}, fmt.Errorf("cannot check report directory %s: %w", dir, err)
+		}
+		t.Dir = dir
 		return t, nil
 	}
 
